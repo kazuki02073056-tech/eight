@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Beetle Master 30</title>
+    <style>
+        :root { --main: #1e391e; --gold: #f1c40f; --text: #ecf0f1; }
+        body { background: var(--main); color: var(--text); font-family: 'Hiragino Kaku Gothic Pro', sans-serif; margin: 0; display: flex; justify-content: center; }
+        #app { width: 550px; background: #2d4a2d; padding: 20px; border-radius: 15px; border: 3px solid #4a7a4a; box-shadow: 0 0 30px rgba(0,0,0,0.5); }
+        .screen { display: none; }
+        .active { display: block; }
+        
+        /* リスト・カード */
+        .list-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; height: 300px; overflow-y: scroll; background: rgba(0,0,0,0.2); padding: 10px; border-radius: 5px; }
+        .card { background: #3d6a3d; padding: 8px; font-size: 11px; border-radius: 5px; cursor: pointer; border: 2px solid transparent; }
+        .card.locked { opacity: 0.4; cursor: not-allowed; }
+        .card.selected { border-color: var(--gold); background: #4d8a4d; }
+        
+        /* バトルUI */
+        .hp-bar { width: 100%; height: 12px; background: #222; border-radius: 6px; margin: 5px 0; overflow: hidden; }
+        .hp-fill { height: 100%; width: 100%; background: #2ecc71; transition: 0.3s; }
+        #hint-box { background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; color: var(--gold); font-weight: bold; height: 25px; margin-bottom: 10px; }
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+        .battle-btn { padding: 15px 5px; font-weight: bold; border-radius: 8px; border: none; cursor: pointer; background: #ecf0f1; }
+        .log { height: 70px; background: rgba(0,0,0,0.3); padding: 10px; font-size: 14px; margin: 10px 0; overflow-y: auto; text-align: left; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="menu-screen" class="screen active">
+        <h2>🏆 ムシ図鑑 (解放: <span id="unlock-count">1</span>/30)</h2>
+        <div class="list-container" id="insect-list"></div>
+        
+        <h3>🛠 技カスタマイズ</h3>
+        <div style="display: flex; gap: 5px;">
+            <select id="s0" style="flex:1"></select>
+            <select id="s1" style="flex:1"></select>
+            <select id="s2" style="flex:1"></select>
+        </div>
+        <button class="battle-btn" style="width:100%; margin-top:15px; background:var(--gold);" onclick="startBattle()">バトル開始！</button>
+    </div>
+
+    <div id="battle-screen" class="screen">
+        <div id="hint-box">相手の気配：<span id="hint-icon">?</span></div>
+        <div style="color:#e74c3c" id="c-name">敵</div>
+        <div class="hp-bar"><div id="c-hp-fill" class="hp-fill" style="background:#e74c3c"></div></div>
+        <div style="font-size: 50px; margin: 15px 0;"><span id="p-icon">🪲</span> VS <span id="c-icon">🦄</span></div>
+        <div class="hp-bar"><div id="p-hp-fill" class="hp-fill"></div></div>
+        <div style="color:#2ecc71" id="p-name">あなた</div>
+        <div class="log" id="log">わざを選べ！</div>
+        <div class="btn-group">
+            <button class="battle-btn" onclick="fight(0)">✊<br><small id="ln0"></small></button>
+            <button class="battle-btn" onclick="fight(1)">✌️<br><small id="ln1"></small></button>
+            <button class="battle-btn" onclick="fight(2)">✋<br><small id="ln2"></small></button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 30匹の実在ムシデータ
+    const INSECTS = [
+        { name: "カブトムシ", size: "中", hp: 120, atk: 25, unlocked: true },
+        { name: "ノコギリクワガタ", size: "中", hp: 110, atk: 28, unlocked: false },
+        { name: "コクワガタ", size: "小", hp: 80, atk: 20, unlocked: false },
+        { name: "ヒラタクワガタ", size: "中", hp: 130, atk: 30, unlocked: false },
+        { name: "オオクワガタ", size: "大", hp: 160, atk: 35, unlocked: false },
+        { name: "ミヤマクワガタ", size: "中", hp: 115, atk: 32, unlocked: false },
+        { name: "ヘラクレスオオカブト", size: "特大", hp: 220, atk: 50, unlocked: false },
+        { name: "コーカサスオオカブト", size: "大", hp: 180, atk: 45, unlocked: false },
+        { name: "ネプチューンオオカブト", size: "大", hp: 190, atk: 42, unlocked: false },
+        { name: "ゾウカブト", size: "特大", hp: 250, atk: 30, unlocked: false },
+        { name: "サタンオオカブト", size: "中", hp: 140, atk: 38, unlocked: false },
+        { name: "アトラスオオカブト", size: "中", hp: 130, atk: 35, unlocked: false },
+        { name: "ゴホンツノカブト", size: "中", hp: 125, atk: 33, unlocked: false },
+        { name: "ケンタウルスオオカブト", size: "中", hp: 135, atk: 36, unlocked: false },
+        { name: "ギラファノコギリクワガタ", size: "特大", hp: 190, atk: 55, unlocked: false },
+        { name: "パラワンオオヒラタ", size: "特大", hp: 200, atk: 58, unlocked: false },
+        { name: "タランドゥスオオツヤクワガタ", size: "大", hp: 170, atk: 48, unlocked: false },
+        { name: "オウゴンオニクワガタ", size: "大", hp: 165, atk: 50, unlocked: false },
+        { name: "メンガタクワガタ", size: "小", hp: 90, atk: 25, unlocked: false },
+        { name: "ニジイロクワガタ", size: "小", hp: 100, atk: 30, unlocked: false },
+        { name: "パプアキンイロクワガタ", size: "小", hp: 70, atk: 35, unlocked: false },
+        { name: "エラフスホソアカクワガタ", size: "中", hp: 110, atk: 40, unlocked: false },
+        { name: "ブルマイスターツヤクワガタ", size: "大", hp: 160, atk: 45, unlocked: false },
+        { name: "インターメディアツヤクワガタ", size: "大", hp: 170, atk: 47, unlocked: false },
+        { name: "メタリフェルホソアカクワガタ", size: "中", hp: 105, atk: 45, unlocked: false },
+        { name: "セアカフタマタクワガタ", size: "大", hp: 155, atk: 42, unlocked: false },
+        { name: "マンディブラリスフタマタクワガタ", size: "特大", hp: 185, atk: 60, unlocked: false },
+        { name: "リュウキュウノコギリクワガタ", size: "中", hp: 115, atk: 30, unlocked: false },
+        { name: "アマミオオヒラタクワガタ", size: "大", hp: 165, atk: 38, unlocked: false },
+        { name: "アクティオンゾウカブト", size: "特大", hp: 280, atk: 35, unlocked: false }
+    ];
+
+    const SKILLS = [
+        { name: "ずつき", dmg: 30, type: 0 }, { name: "メガトンプレス", dmg: 60, type: 0 },
+        { name: "シザース", dmg: 30, type: 1 }, { name: "ギロチン", dmg: 65, type: 1 },
+        { name: "投げ", dmg: 30, type: 2 }, { name: "サイクロン", dmg: 55, type: 2 }
+    ];
+
+    let myIns = INSECTS[0];
+    let pHP, cHP, currentEnemy, nextCpuMove;
+
+    function init() {
+        const grid = document.getElementById('insect-list');
+        grid.innerHTML = "";
+        let count = 0;
+        INSECTS.forEach((ins, i) => {
+            const div = document.createElement('div');
+            div.className = `card ${ins.unlocked ? '' : 'locked'} ${myIns === ins ? 'selected' : ''}`;
+            div.innerHTML = ins.unlocked ? `<b>${ins.name}</b><br>${ins.size}型 HP:${ins.hp}` : "？？？";
+            if(ins.unlocked) {
+                div.onclick = () => { myIns = ins; init(); };
+                count++;
+            }
+            grid.appendChild(div);
+        });
+        document.getElementById('unlock-count').innerText = count;
+
+        [0,1,2].forEach(i => {
+            const sel = document.getElementById('s' + i);
+            if(sel.options.length === 0) {
+                SKILLS.filter(s => s.type === i).forEach(s => {
+                    sel.innerHTML += `<option value="${s.dmg}">${s.name}</option>`;
+                });
+            }
+        });
+    }
+
+    function startBattle() {
+        const locked = INSECTS.filter(i => !i.unlocked);
+        currentEnemy = locked.length > 0 ? locked[0] : INSECTS[Math.floor(Math.random()*INSECTS.length)];
+        pHP = myIns.hp; cHP = currentEnemy.hp;
+        
+        document.getElementById('p-name').innerText = myIns.name;
+        document.getElementById('c-name').innerText = "野生の " + currentEnemy.name;
+        for(let i=0; i<3; i++) {
+            const sel = document.getElementById('s'+i);
+            document.getElementById('ln'+i).innerText = sel.options[sel.selectedIndex].text;
+        }
+        
+        document.getElementById('menu-screen').className = "screen";
+        document.getElementById('battle-screen').className = "screen active";
+        setNextMove();
+    }
+
+    function setNextMove() {
+        nextCpuMove = Math.floor(Math.random() * 3);
+        const hint = document.getElementById('hint-icon');
+        // 25%の確率でヒントが消える
+        if(Math.random() < 0.25) {
+            hint.innerText = "気配が読めない！";
+        } else {
+            hint.innerText = ["✊(グー)", "✌️(チョキ)", "✋(パー)"][nextCpuMove] + " が来そうだ";
+        }
+    }
+
+    function fight(pMove) {
+        const sel = document.getElementById('s' + pMove);
+        const pDmg = parseInt(sel.value) + myIns.atk;
+        const cDmg = 30 + (currentEnemy.atk / 2);
+        let msg = "";
+
+        if(pMove === nextCpuMove) {
+            msg = "あいこ！ 激しい押し合い！";
+        } else if((pMove === 0 && nextCpuMove === 1) || (pMove === 1 && nextCpuMove === 2) || (pMove === 2 && nextCpuMove === 0)) {
+            cHP -= pDmg;
+            msg = `勝利！ ${sel.options[sel.selectedIndex].text}で${pDmg}のダメージ！`;
+        } else {
+            pHP -= cDmg;
+            msg = `敗北... ${cDmg}のダメージを受けた！`;
+        }
+
+        document.getElementById('log').innerHTML = msg;
+        document.getElementById('p-hp-fill').style.width = (pHP / myIns.hp * 100) + "%";
+        document.getElementById('c-hp-fill').style.width = (cHP / currentEnemy.hp * 100) + "%";
+
+        if(cHP <= 0) {
+            alert(currentEnemy.name + " を倒した！ 図鑑に登録されます！");
+            currentEnemy.unlocked = true;
+            location.reload();
+        } else if(pHP <= 0) {
+            alert("負けてしまった...");
+            location.reload();
+        } else {
+            setNextMove();
+        }
+    }
+
+    init();
+</script>
+</body>
+</html>
